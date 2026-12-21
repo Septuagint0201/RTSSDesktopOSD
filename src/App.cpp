@@ -114,6 +114,20 @@ std::wstring EscapeMenuText(const std::wstring& s) {
     return out;
 }
 
+// Moves r so it lies inside the monitor's work area (the screen minus the taskbar). An OSD larger
+// than the work area keeps its top-left corner visible.
+void ClampToWorkArea(RECT& r, HMONITOR monitor) {
+    MONITORINFO mi{sizeof(mi)};
+    if (!GetMonitorInfoW(monitor, &mi)) return;
+    const RECT& w = mi.rcWork;
+    int dx = 0, dy = 0;
+    if (r.right > w.right) dx = w.right - r.right;
+    if (r.left + dx < w.left) dx = w.left - r.left;
+    if (r.bottom > w.bottom) dy = w.bottom - r.bottom;
+    if (r.top + dy < w.top) dy = w.top - r.top;
+    OffsetRect(&r, dx, dy);
+}
+
 std::wstring RunValueData() { return L"\"" + ExePath() + L"\""; }
 
 bool ReadRunValue(std::wstring& data) {
@@ -188,6 +202,7 @@ bool App::Init(HINSTANCE inst, const std::wstring& dumpPath) {
     wo.lpfnWndProc = OsdProc;
     wo.hInstance = inst;
     wo.lpszClassName = kOsdClass;
+    wo.style = CS_DBLCLKS;
     wo.hCursor = LoadCursor(nullptr, IDC_SIZEALL);
     if (!RegisterClassExW(&wo)) return false;
 
@@ -350,59 +365,51 @@ LRESULT App::OnCtrl(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 LRESULT App::OnOsd(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
         case WM_NCHITTEST:
-            return Interactive() ? HTCAPTION : HTTRANSPARENT;
+            // The OSD moves itself (DragTo) rather than returning HTCAPTION: Windows' move loop
+            // loads accessibility and text-input components (Oleacc, TextInputFramework) into the
+            // process and applies its own window snapping; moving ourselves keeps snapping and the
+            // on-screen limit under our control.
+            return Interactive() ? HTCLIENT : HTTRANSPARENT;
         case WM_MOUSEACTIVATE:
             return MA_NOACTIVATE;
         case WM_SETCURSOR:
             SetCursor(LoadCursor(nullptr, IDC_SIZEALL));
             return TRUE;
-        case WM_NCLBUTTONDOWN:
-            // Windows starts the move only after the cursor passes the drag threshold, so remember
-            // where the button went down; the OSD then stays exactly under the cursor.
-            if (wp == HTCAPTION) {
-                dragCursor_ = POINT{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
-                dragPressed_ = true;
-            }
-            break;
-        case WM_ENTERSIZEMOVE: {
-            moving_ = true;
+        case WM_LBUTTONDOWN: {
+            // Screen position of this click (lParam is relative to a window we are about to move).
+            const DWORD pos = GetMessagePos();
+            dragCursor_ = POINT{GET_X_LPARAM(pos), GET_Y_LPARAM(pos)};
             RECT r;
             GetWindowRect(hwnd, &r);
             dragOrigin_ = POINT{r.left, r.top};
-            if (!dragPressed_) GetCursorPos(&dragCursor_);
+            moving_ = true;
+            SetCapture(hwnd);
             return 0;
         }
-        case WM_EXITSIZEMOVE:
-            moving_ = false;
-            dragPressed_ = false;
-            AnchorFromWindow();
-            Save();
-            PollInput();
-            return 0;
-        case WM_MOVING:
-            if (settings_.snap) {
-                // Windows offsets the rectangle we returned last time by each small mouse step, so
-                // snapping that rectangle would pin the OSD to an edge for good. Rebuild it from
-                // the total cursor travel instead; a snapped OSD then lets go once the cursor
-                // is more than the snap distance away.
-                RECT& r = *reinterpret_cast<RECT*>(lp);
-                POINT c;
-                GetCursorPos(&c);
-                const int w = r.right - r.left, h = r.bottom - r.top;
-                r.left = dragOrigin_.x + c.x - dragCursor_.x;
-                r.top = dragOrigin_.y + c.y - dragCursor_.y;
-                r.right = r.left + w;
-                r.bottom = r.top + h;
-                Snap(r);
+        case WM_MOUSEMOVE:
+            if (moving_) {
+                const DWORD pos = GetMessagePos();
+                DragTo(POINT{GET_X_LPARAM(pos), GET_Y_LPARAM(pos)});
             }
-            return TRUE;
-        case WM_NCRBUTTONUP: {
+            return 0;
+        case WM_LBUTTONUP:
+            if (moving_) ReleaseCapture();  // the drag ends in WM_CAPTURECHANGED
+            return 0;
+        case WM_CAPTURECHANGED:  // button released, or capture taken away (a menu, Alt+Tab)
+            if (moving_) {
+                moving_ = false;
+                AnchorFromWindow();
+                Save();
+                PollInput();
+            }
+            return 0;
+        case WM_RBUTTONUP: {
             POINT p;
             GetCursorPos(&p);
             ShowMenu(p);
             return 0;
         }
-        case WM_NCLBUTTONDBLCLK:  // double-click a movable OSD to lock it again
+        case WM_LBUTTONDBLCLK:  // double-click a movable OSD to lock it again
             if (!settings_.clickThrough) ToggleLock();
             return 0;
         case WM_DPICHANGED:  // we size ourselves; just re-render at the new scale
@@ -542,7 +549,12 @@ void App::Present() {
         GetWindowRect(osd_, &r);
         pt = POINT{r.left, r.top};
     } else {
+        // The anchor keeps the OSD in its corner as it grows; the clamp keeps a larger scale or a
+        // smaller work area (taskbar resized, resolution changed) from pushing it off-screen.
         pt = AnchoredPos(sz);
+        RECT r{pt.x, pt.y, pt.x + sz.cx, pt.y + sz.cy};
+        ClampToWorkArea(r, MonitorFromRect(&r, MONITOR_DEFAULTTONEAREST));
+        pt = POINT{r.left, r.top};
     }
     POINT src{0, 0};
     SIZE size = sz;
@@ -653,16 +665,43 @@ void App::AnchorFromWindow() {
 }
 
 void App::EnsureOnScreen() {
-    const POINT probe{settings_.anchorRight ? settings_.anchorX - 1 : settings_.anchorX,
-                      settings_.anchorBottom ? settings_.anchorY - 1 : settings_.anchorY};
-    if (settings_.anchorX != INT_MIN && MonitorFromPoint(probe, MONITOR_DEFAULTTONULL)) return;
     MONITORINFO mi{sizeof(mi)};
+    if (settings_.anchorX != INT_MIN) {
+        // Bring an anchor that lies outside every work area (a monitor was unplugged, the taskbar
+        // moved, or an older version let the OSD be dragged off-screen) back to the nearest one.
+        // The OSD keeps its corner; Present() then fits the whole window inside.
+        const POINT a{settings_.anchorX, settings_.anchorY};
+        if (GetMonitorInfoW(MonitorFromPoint(a, MONITOR_DEFAULTTONEAREST), &mi)) {
+            const RECT& w = mi.rcWork;
+            settings_.anchorX = std::clamp<int>(settings_.anchorX, w.left, w.right);
+            settings_.anchorY = std::clamp<int>(settings_.anchorY, w.top, w.bottom);
+            return;
+        }
+    }
     GetMonitorInfoW(MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY), &mi);
     const int margin = MulDiv(24, static_cast<int>(GetDpiForSystem()), 96);
     settings_.anchorRight = true;
     settings_.anchorBottom = false;
     settings_.anchorX = mi.rcWork.right - margin;
     settings_.anchorY = mi.rcWork.top + margin;
+}
+
+void App::DragTo(POINT cursor) {
+    // Place the OSD from the total cursor travel since the press, then snap and keep it on screen.
+    // Working from the press point (not the last position) lets a snapped OSD go again once the
+    // cursor is more than the snap distance away.
+    RECT r;
+    GetWindowRect(osd_, &r);
+    const int w = r.right - r.left, h = r.bottom - r.top;
+    r.left = dragOrigin_.x + cursor.x - dragCursor_.x;
+    r.top = dragOrigin_.y + cursor.y - dragCursor_.y;
+    r.right = r.left + w;
+    r.bottom = r.top + h;
+    if (settings_.snap) Snap(r);
+    // The whole OSD stays on the monitor under the cursor and clear of the taskbar, so it can
+    // always be grabbed again.
+    ClampToWorkArea(r, MonitorFromPoint(cursor, MONITOR_DEFAULTTONEAREST));
+    SetWindowPos(osd_, nullptr, r.left, r.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
 }
 
 void App::Snap(RECT& r) const {

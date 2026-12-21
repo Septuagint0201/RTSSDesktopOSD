@@ -46,6 +46,7 @@ private:
     void AnchorFromWindow();
     void EnsureOnScreen();
     void Snap(RECT& r) const;
+    void DragTo(POINT cursor);
 
     void AddTray();
     void RemoveTray();
@@ -93,7 +94,6 @@ private:
     bool moving_ = false;
     POINT dragCursor_{};  // cursor and window position when the current drag started
     POINT dragOrigin_{};
-    bool dragPressed_ = false;
     bool trayAdded_ = false;
     bool inDialog_ = false;
     bool shutDown_ = false;

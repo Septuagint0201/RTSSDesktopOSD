@@ -33,6 +33,7 @@ play, or keep an eye on temperatures and clocks without a game running.
 2. To move it, **hold Ctrl and drag** it, or press `Ctrl+Alt+L` to unlock. An unlocked OSD shows an
    orange frame; drag it anywhere, then double-click it or press `Ctrl+Alt+L` again to lock it.
    It snaps to a screen edge within 12 px (at 100 % scaling) and lets go as soon as you drag past that.
+   It always stays entirely on screen, above the taskbar, so it can't be dragged out of reach.
 3. Right-click the tray icon (or an unlocked OSD) for all options. Left-click the tray icon to
    show or hide.
 4. *Start with Windows* registers this copy of the exe (`HKCU\...\CurrentVersion\Run`). If you keep
@@ -101,6 +102,11 @@ MinGW builds link the runtime statically.
 - **Efficiency mode** (default on): below-normal priority plus Windows 11 EcoQoS.
 - **Ctrl-drag** polls one key state every 100 ms (coalescable) while the OSD is locked. Turn off
   *Hold Ctrl to drag* to remove that timer and use `Ctrl+Alt+L` instead.
+- **Dragging** is done by the OSD itself (mouse capture and `SetWindowPos`), not by Windows' move
+  loop, which loads accessibility and text-input components into the process.
+- The first time you click or drag the OSD, a Windows component reserves about 50 MB in the process.
+  These are untouched zero pages: they count toward *Commit size*, not RAM. Task Manager's *Memory*
+  column (private working set) stays at a few MB.
 - When hidden, the loop slows to 2 s and renders nothing.
 
 ### How the game macros are resolved
