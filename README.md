@@ -8,6 +8,11 @@ play, or keep an eye on temperatures and clocks without a game running.
 
 *Live MSI Afterburner OSD rendered by the tool (transparent background, RTSS colors).*
 
+![preview on a white background](docs/preview-white.png)
+
+*The same OSD over white, including the RAM usage percentage, with the default shadow effect. On light
+backgrounds, the Outline effect (Appearance > Text effect) makes white text stand out more.*
+
 - Native C++ / Win32 / Direct2D / DirectWrite, a single ~450 KB exe, no runtime needed
 - ~7 MB private memory, about 0.02 % of one CPU core on average at the default 500 ms refresh
 - Read-only access to RTSS shared memory: it never writes, so it cannot disturb RTSS or its clients
@@ -50,7 +55,8 @@ folder is read-only). *Advanced > Edit settings file* opens it.
 
 ## Building
 
-Requirements: CMake 3.20+, Ninja, and either MinGW-w64 g++ (e.g. w64devkit / MSYS2) or MSVC.
+Requirements: CMake 3.20+, Ninja, and MinGW-w64 g++ (e.g. w64devkit / MSYS2). The build files also
+have MSVC settings, but **the MSVC build is untested**.
 
 ```powershell
 .\build.ps1            # Release -> build\Release\RTSSDesktopOSD.exe
@@ -60,7 +66,7 @@ Requirements: CMake 3.20+, Ninja, and either MinGW-w64 g++ (e.g. w64devkit / MSY
 
 `build.ps1` takes the compiler, CMake and Ninja from `PATH`. If they are not on it, pass
 `-Toolchain <folder>` or set the `RTSSOSD_TOOLCHAIN` environment variable to the folder that holds
-them (w64devkit ships all three in its `bin` folder). For MSVC, run it from a Developer PowerShell.
+them (w64devkit ships all three in its `bin` folder). To try MSVC, run it from a Developer PowerShell.
 MinGW builds link the runtime statically.
 
 ## Design
