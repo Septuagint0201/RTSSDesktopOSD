@@ -1000,13 +1000,17 @@ void App::ChooseFontDialog() {
     cf.hwndOwner = ctrl_;
     cf.lpLogFont = &lf;
     cf.Flags = CF_SCREENFONTS | CF_INITTOLOGFONTSTRUCT | CF_NOVERTFONTS | CF_FORCEFONTEXIST;
+    const int shownPoints = MulDiv(-lf.lfHeight, 72, dpiY);
     inDialog_ = true;
     SetForegroundWindow(ctrl_);
     const BOOL ok = ChooseFontW(&cf);
     inDialog_ = false;
     if (!ok) return;
     settings_.fontFamily = lf.lfFaceName;
-    settings_.fontSize = std::clamp(std::abs(lf.lfHeight) * 96.f / dpiY, 6.f, 96.f);
+    // The dialog works in whole points, so it rounds the size even when only the family changes
+    // (or nothing does). Take its size only if the number in the size box changed.
+    if (cf.iPointSize != shownPoints * 10)
+        settings_.fontSize = std::clamp(std::abs(lf.lfHeight) * 96.f / dpiY, 6.f, 96.f);
     settings_.fontWeight = lf.lfWeight ? static_cast<int>(lf.lfWeight) : 400;
     settings_.italic = lf.lfItalic != 0;
 }

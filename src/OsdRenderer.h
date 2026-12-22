@@ -60,6 +60,15 @@ private:
         float width = 0, asc = 0, desc = 0;
     };
 
+    // DirectWrite's name and properties for the configured font.
+    struct Face {
+        std::wstring family;
+        DWRITE_FONT_WEIGHT weight = DWRITE_FONT_WEIGHT_NORMAL;
+        DWRITE_FONT_STYLE style = DWRITE_FONT_STYLE_NORMAL;
+        DWRITE_FONT_STRETCH stretch = DWRITE_FONT_STRETCH_NORMAL;
+    };
+
+    void ResolveFace();
     const TextEntry& Text(std::wstring_view s, float sizePx);
     IDWriteTextFormat* Format(int sizeKey);
     bool EnsureTarget(bool hardware);
@@ -84,6 +93,7 @@ private:
     std::unordered_map<int, ComPtr<IDWriteTextFormat>> formats_;
     std::unordered_map<std::wstring, TextEntry> texts_;
     std::wstring locale_;
+    Face face_;
     uint64_t fontKey_ = 0;
     uint32_t frame_ = 0;
 

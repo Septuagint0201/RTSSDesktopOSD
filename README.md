@@ -8,8 +8,8 @@ play, or keep an eye on temperatures and clocks without a game running.
 
 *Live MSI Afterburner OSD rendered by the tool (transparent background, RTSS colors).*
 
-- Native C++ / Win32 / Direct2D / DirectWrite, a single ~430 KB exe, no runtime needed
-- ~7 MB private memory, CPU time below Windows' accounting resolution at the default 500 ms refresh
+- Native C++ / Win32 / Direct2D / DirectWrite, a single ~450 KB exe, no runtime needed
+- ~7 MB private memory, about 0.02 % of one CPU core on average at the default 500 ms refresh
 - Read-only access to RTSS shared memory: it never writes, so it cannot disturb RTSS or its clients
 
 ## Features
@@ -27,6 +27,10 @@ play, or keep an eye on temperatures and clocks without a game running.
 | DPI | Per-monitor DPI aware (V2), re-renders when moved between monitors |
 
 ## Using it
+
+Download `RTSSDesktopOSD.exe` from the [latest release](https://github.com/Septuagint0201/RTSSDesktopOSD/releases/latest)
+(Windows 10/11, 64-bit), or build it yourself (see below). The exe is not code-signed, so Windows
+SmartScreen may warn the first time: *More info > Run anyway*.
 
 1. Run `RTSSDesktopOSD.exe` (RTSS and an OSD source such as MSI Afterburner must be running).
    The OSD appears at the top-right of the primary monitor.

@@ -60,15 +60,45 @@ bool OsdRenderer::Init() {
     return memDc_ != nullptr;
 }
 
+// The Font dialog (or a hand-edited INI) may give a GDI face name such as "Arial Black" or
+// "Segoe UI Semibold". DirectWrite files those under the typographic family ("Arial", "Segoe UI")
+// with a weight or stretch, and silently falls back to a default font for the GDI name.
+void OsdRenderer::ResolveFace() {
+    face_ = Face{style_.fontFamily, static_cast<DWRITE_FONT_WEIGHT>(std::clamp(style_.weight, 100, 950)),
+                 style_.italic ? DWRITE_FONT_STYLE_ITALIC : DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL};
+    ComPtr<IDWriteFontCollection> fonts;
+    UINT32 index = 0;
+    BOOL exists = FALSE;
+    if (SUCCEEDED(dwrite_->GetSystemFontCollection(fonts.Put())) &&
+        SUCCEEDED(fonts->FindFamilyName(style_.fontFamily.c_str(), &index, &exists)) && exists)
+        return;
+
+    LOGFONTW lf{};
+    lf.lfWeight = face_.weight;
+    lf.lfItalic = style_.italic ? TRUE : FALSE;
+    lf.lfCharSet = DEFAULT_CHARSET;
+    wcsncpy(lf.lfFaceName, style_.fontFamily.c_str(), LF_FACESIZE - 1);
+    ComPtr<IDWriteGdiInterop> gdi;
+    ComPtr<IDWriteFont> font;
+    ComPtr<IDWriteFontFamily> family;
+    ComPtr<IDWriteLocalizedStrings> names;
+    if (FAILED(dwrite_->GetGdiInterop(gdi.Put())) || FAILED(gdi->CreateFontFromLOGFONT(&lf, font.Put())) ||
+        FAILED(font->GetFontFamily(family.Put())) || FAILED(family->GetFamilyNames(names.Put())))
+        return;
+    UINT32 name = 0;
+    if (FAILED(names->FindLocaleName(L"en-us", &name, &exists)) || !exists) name = 0;
+    wchar_t buf[256];
+    if (FAILED(names->GetString(name, buf, 256))) return;
+    face_ = Face{buf, font->GetWeight(), font->GetStyle(), font->GetStretch()};
+}
+
 IDWriteTextFormat* OsdRenderer::Format(int sizeKey) {
     auto it = formats_.find(sizeKey);
     if (it != formats_.end()) return it->second.Get();
     ComPtr<IDWriteTextFormat> f;
     const float size = std::max(1.f, sizeKey / 64.f);
-    if (FAILED(dwrite_->CreateTextFormat(style_.fontFamily.c_str(), nullptr,
-                                         static_cast<DWRITE_FONT_WEIGHT>(std::clamp(style_.weight, 100, 950)),
-                                         style_.italic ? DWRITE_FONT_STYLE_ITALIC : DWRITE_FONT_STYLE_NORMAL,
-                                         DWRITE_FONT_STRETCH_NORMAL, size, locale_.c_str(), f.Put())))
+    if (FAILED(dwrite_->CreateTextFormat(face_.family.c_str(), nullptr, face_.weight, face_.style, face_.stretch, size,
+                                         locale_.c_str(), f.Put())))
         return nullptr;
     f->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
     return (formats_[sizeKey] = std::move(f)).Get();
@@ -266,13 +296,14 @@ void OsdRenderer::MeasureSegment(const OsdDocument& doc, const OsdLine& line, si
 
 bool OsdRenderer::Draw(const OsdDocument& doc, const RenderStyle& st) {
     if (!d2d_ && !Init()) return false;
+    style_ = st;
     const uint64_t fk = st.FontKey();
     if (fk != fontKey_) {
         texts_.clear();
         formats_.clear();
+        ResolveFace();
         fontKey_ = fk;
     }
-    style_ = st;
     ++frame_;
 
     base_ = st.fontPx * st.scale;
